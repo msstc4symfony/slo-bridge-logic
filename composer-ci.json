@@ -1,5 +1,5 @@
 {
-  "name": "msstc4symfony/skeleton-bundle",
+  "name": "msstc4symfony/slo-bridge-logic",
   "license": "MIT",
   "authors": [
     {
@@ -8,26 +8,55 @@
     }
   ],
   "type": "symfony-bundle",
-  "description": "Starter template for msstc4symfony Symfony bundles (CI profile — CI-only tools)",
+  "description": "Declares and measures msstc4symfony/slo-bundle SLOs on msstc4symfony/logic-bundle Actions (CI profile — CI-only tools)",
   "minimum-stability": "stable",
   "keywords": [
     "php",
-    "symfony"
+    "symfony",
+    "slo",
+    "sli",
+    "logic"
   ],
   "prefer-stable": true,
+  "repositories": [
+    {
+      "type": "vcs",
+      "url": "https://github.com/msstc4symfony/slo-bundle"
+    },
+    {
+      "type": "vcs",
+      "url": "https://github.com/msstc4symfony/logic-bundle"
+    },
+    {
+      "type": "vcs",
+      "url": "https://github.com/msstc4symfony/metrics-bundle"
+    },
+    {
+      "type": "vcs",
+      "url": "https://github.com/msstc4symfony/sql-labeller"
+    },
+    {
+      "type": "vcs",
+      "url": "https://github.com/msstc4symfony/metrics-bridge-logic"
+    }
+  ],
   "autoload": {
     "psr-4": {
-      "Msstc4Symfony\\SkeletonBundle\\": "src/"
+      "Msstc4Symfony\\SloBridgeLogic\\": "src/"
     }
   },
   "autoload-dev": {
     "psr-4": {
-      "Msstc4Symfony\\SkeletonBundle\\Test\\": "tests/"
+      "Msstc4Symfony\\SloBridgeLogic\\Test\\": "tests/"
     }
   },
   "require": {
     "php": ">=8.2",
     "composer-runtime-api": ">=2.2",
+    "msstc4symfony/logic-bundle": "^2.1",
+    "msstc4symfony/metrics-bundle": "^2.3",
+    "msstc4symfony/slo-bundle": "^1.0.0-rc.2",
+    "psr/log": "^2.0|^3.0",
     "symfony/config": "^7.4|^8.0",
     "symfony/dependency-injection": "^7.4|^8.0",
     "symfony/http-kernel": "^7.4|^8.0"
@@ -36,6 +65,7 @@
     "deptrac/deptrac": "^4.6",
     "friendsofphp/php-cs-fixer": "^3.76",
     "infection/infection": "^0.32",
+    "msstc4symfony/metrics-bridge-logic": "^2.0",
     "phpstan/extension-installer": "^1.4",
     "phpstan/phpstan": "^2.1",
     "phpstan/phpstan-strict-rules": "^2.0",
@@ -43,7 +73,14 @@
     "phpunit/phpunit": ">=11.0",
     "rector/rector": "^2.1",
     "roave/backward-compatibility-check": "^8.20",
-    "roave/security-advisories": "dev-latest"
+    "roave/security-advisories": "dev-latest",
+    "symfony/console": "^7.4|^8.0",
+    "symfony/framework-bundle": "^7.4|^8.0",
+    "symfony/monolog-bundle": "^3.11|^4.0",
+    "symfony/validator": "^7.4|^8.0"
+  },
+  "suggest": {
+    "msstc4symfony/metrics-bridge-logic": "Lets logic SLOs read the existing Action duration histogram instead of dedicated counters"
   },
   "config": {
     "allow-plugins": {

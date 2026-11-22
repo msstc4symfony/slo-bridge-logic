@@ -1,0 +1,201 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Msstc4Symfony\SloBridgeLogic\Test\Unit;
+
+use LogicException;
+use Msstc4Symfony\LogicBundle\Application\Action\ActionNameResolver;
+use Msstc4Symfony\LogicBundle\Application\Logging\Builder\ActionNameBuilderInterface;
+use Msstc4Symfony\SloBridgeLogic\DependencyInjection\CompilerPass\TagActionPointsPass;
+use Msstc4Symfony\SloBridgeLogic\Test\Fixtures\AbstractAction;
+use Msstc4Symfony\SloBridgeLogic\Test\Fixtures\EchoAction;
+use Msstc4Symfony\SloBridgeLogic\Test\Fixtures\IgnoredAction;
+use Msstc4Symfony\SloBridgeLogic\Test\Fixtures\NotAnAction;
+use Msstc4Symfony\SloBridgeLogic\Test\Fixtures\PaymentAction;
+use Msstc4Symfony\SloBundle\Application\Discovery\PointTag;
+use Msstc4Symfony\SloBundle\Application\Port\EventRecorderInterface;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\TestCase;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\Definition;
+
+#[CoversClass(TagActionPointsPass::class)]
+final class TagActionPointsPassTest extends TestCase
+{
+    public function testTagsEveryActionAsALogicActionPoint(): void
+    {
+        $container = $this->container();
+        $this->action($container, 'echo', EchoAction::class);
+        $this->action($container, 'ignored', IgnoredAction::class);
+
+        (new TagActionPointsPass())->process($container);
+
+        self::assertSame(
+            [['type' => 'logic_action', 'id' => EchoAction::class, 'metric_label' => EchoAction::class]],
+            $container->getDefinition('echo')->getTag(PointTag::TAG),
+        );
+        self::assertSame(
+            [['type' => 'logic_action', 'id' => IgnoredAction::class, 'metric_label' => IgnoredAction::class]],
+            $container->getDefinition('ignored')->getTag(PointTag::TAG),
+        );
+    }
+
+    public function testResolvesTheClassThroughTheParameterBag(): void
+    {
+        $container = $this->container();
+        $container->setParameter('app.echo_class', EchoAction::class);
+        $container->register('echo', '%app.echo_class%')->addTag(TagActionPointsPass::LOGIC_ACTION_TAG);
+        $container->register(PaymentAction::class)->addTag(TagActionPointsPass::LOGIC_ACTION_TAG);
+
+        (new TagActionPointsPass())->process($container);
+
+        self::assertSame(
+            [['type' => 'logic_action', 'id' => EchoAction::class, 'metric_label' => EchoAction::class]],
+            $container->getDefinition('echo')->getTag(PointTag::TAG),
+        );
+        self::assertSame(
+            [['type' => 'logic_action', 'id' => PaymentAction::class, 'metric_label' => PaymentAction::class]],
+            $container->getDefinition(PaymentAction::class)->getTag(PointTag::TAG),
+        );
+    }
+
+    public function testOmitsTheMetricLabelWhenAnActionNameBuilderExists(): void
+    {
+        $container = $this->container();
+        $this->action($container, 'echo', EchoAction::class);
+        $container->register('app.name_builder', ActionNameBuilderInterface::class)->addTag(ActionNameBuilderInterface::class);
+
+        (new TagActionPointsPass())->process($container);
+
+        self::assertSame(
+            [['type' => 'logic_action', 'id' => EchoAction::class]],
+            $container->getDefinition('echo')->getTag(PointTag::TAG),
+        );
+    }
+
+    public function testListsOnlyActionsDeclaringSlo(): void
+    {
+        $container = $this->container();
+        $this->action($container, 'payment', PaymentAction::class);
+        $this->action($container, 'echo', EchoAction::class);
+        $this->action($container, 'ignored', IgnoredAction::class);
+
+        (new TagActionPointsPass())->process($container);
+
+        self::assertSame([PaymentAction::class], $container->getParameter(TagActionPointsPass::SLO_ACTIONS_PARAMETER));
+    }
+
+    public function testListsNothingWhenNoActionDeclaresSlo(): void
+    {
+        $container = $this->container();
+        $this->action($container, 'echo', EchoAction::class);
+
+        (new TagActionPointsPass())->process($container);
+
+        self::assertSame([], $container->getParameter(TagActionPointsPass::SLO_ACTIONS_PARAMETER));
+    }
+
+    public function testSortsTheListedActions(): void
+    {
+        $container = $this->container();
+        $this->action($container, 'a.payment', PaymentAction::class);
+        $this->action($container, 'b.abstract', AbstractAction::class);
+
+        (new TagActionPointsPass())->process($container);
+
+        self::assertSame([AbstractAction::class, PaymentAction::class], $container->getParameter(TagActionPointsPass::SLO_ACTIONS_PARAMETER));
+    }
+
+    public function testSkipsAbstractDecoratedAndNonActionServices(): void
+    {
+        $container = $this->container();
+        $this->action($container, 'abstract', AbstractAction::class)->setAbstract(true);
+        $this->action($container, 'echo', EchoAction::class);
+        $this->action($container, 'echo.decorator', PaymentAction::class)->setDecoratedService('echo');
+        $this->action($container, 'not_an_action', NotAnAction::class);
+        $this->action($container, 'missing', 'App\Missing\Action');
+
+        (new TagActionPointsPass())->process($container);
+
+        foreach (['abstract', 'echo.decorator', 'not_an_action', 'missing'] as $id) {
+            self::assertFalse($container->getDefinition($id)->hasTag(PointTag::TAG), $id);
+        }
+
+        self::assertSame([], $container->getParameter(TagActionPointsPass::SLO_ACTIONS_PARAMETER));
+    }
+
+    public function testTagsAClassServedByTwoServicesOnce(): void
+    {
+        $container = $this->container();
+        $this->action($container, 'b.payment', PaymentAction::class);
+        $this->action($container, 'a.payment', PaymentAction::class);
+
+        (new TagActionPointsPass())->process($container);
+
+        self::assertTrue($container->getDefinition('a.payment')->hasTag(PointTag::TAG));
+        self::assertFalse($container->getDefinition('b.payment')->hasTag(PointTag::TAG));
+        self::assertSame([PaymentAction::class], $container->getParameter(TagActionPointsPass::SLO_ACTIONS_PARAMETER));
+    }
+
+    public function testLeavesAnAlreadyTaggedServiceAlone(): void
+    {
+        $container = $this->container();
+        $point = ['type' => 'logic_action', 'id' => 'app.payment'];
+        $this->action($container, 'z.payment', PaymentAction::class)->addTag(PointTag::TAG, $point);
+        $this->action($container, 'a.payment', PaymentAction::class);
+
+        (new TagActionPointsPass())->process($container);
+
+        self::assertSame([$point], $container->getDefinition('z.payment')->getTag(PointTag::TAG));
+        self::assertFalse($container->getDefinition('a.payment')->hasTag(PointTag::TAG));
+    }
+
+    public function testFailsWithoutSloBundle(): void
+    {
+        $container = new ContainerBuilder();
+        $container->register(ActionNameResolver::class);
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('SloBridgeLogicBundle needs SloBundle: register Msstc4Symfony\SloBundle\SloBundle in config/bundles.php.');
+
+        (new TagActionPointsPass())->process($container);
+    }
+
+    public function testFailsWithoutLogicBundle(): void
+    {
+        $container = new ContainerBuilder();
+        $container->register(EventRecorderInterface::class);
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('SloBridgeLogicBundle needs LogicBundle: register Msstc4Symfony\LogicBundle\LogicBundle in config/bundles.php.');
+
+        (new TagActionPointsPass())->process($container);
+    }
+
+    public function testAcceptsTheEventRecorderAsAnAlias(): void
+    {
+        $container = new ContainerBuilder();
+        $container->register('slo.recorder');
+        $container->setAlias(EventRecorderInterface::class, 'slo.recorder');
+        $container->register(ActionNameResolver::class);
+
+        (new TagActionPointsPass())->process($container);
+
+        self::assertSame([], $container->getParameter(TagActionPointsPass::SLO_ACTIONS_PARAMETER));
+    }
+
+    private function container(): ContainerBuilder
+    {
+        $container = new ContainerBuilder();
+        $container->register(EventRecorderInterface::class);
+        $container->register(ActionNameResolver::class);
+
+        return $container;
+    }
+
+    private function action(ContainerBuilder $container, string $id, string $class): Definition
+    {
+        return $container->register($id, $class)->addTag(TagActionPointsPass::LOGIC_ACTION_TAG);
+    }
+}
