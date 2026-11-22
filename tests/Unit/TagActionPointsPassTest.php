@@ -7,8 +7,10 @@ namespace Msstc4Symfony\SloBridgeLogic\Test\Unit;
 use LogicException;
 use Msstc4Symfony\LogicBundle\Application\Action\ActionNameResolver;
 use Msstc4Symfony\LogicBundle\Application\Logging\Builder\ActionNameBuilderInterface;
+use Msstc4Symfony\LogicBundle\DependencyInjection\CompilerPass\WrapActionsPass;
 use Msstc4Symfony\SloBridgeLogic\DependencyInjection\CompilerPass\TagActionPointsPass;
 use Msstc4Symfony\SloBridgeLogic\Test\Fixtures\AbstractAction;
+use Msstc4Symfony\SloBridgeLogic\Test\Fixtures\BucketAction;
 use Msstc4Symfony\SloBridgeLogic\Test\Fixtures\EchoAction;
 use Msstc4Symfony\SloBridgeLogic\Test\Fixtures\IgnoredAction;
 use Msstc4Symfony\SloBridgeLogic\Test\Fixtures\NotAnAction;
@@ -74,6 +76,28 @@ final class TagActionPointsPassTest extends TestCase
         );
     }
 
+    public function testKeepsTheMetricLabelWhenTheOnlyActionNameBuilderIsAbstract(): void
+    {
+        $container = $this->container();
+        $this->action($container, 'echo', EchoAction::class);
+        $container->register('app.name_builder', ActionNameBuilderInterface::class)
+            ->addTag(ActionNameBuilderInterface::class)
+            ->setAbstract(true)
+        ;
+
+        (new TagActionPointsPass())->process($container);
+
+        self::assertSame(
+            [['type' => 'logic_action', 'id' => EchoAction::class, 'metric_label' => EchoAction::class]],
+            $container->getDefinition('echo')->getTag(PointTag::TAG),
+        );
+    }
+
+    public function testTheActionTagMatchesLogicBundle(): void
+    {
+        self::assertSame(WrapActionsPass::ACTION_TAG, TagActionPointsPass::LOGIC_ACTION_TAG);
+    }
+
     public function testListsOnlyActionsDeclaringSlo(): void
     {
         $container = $this->container();
@@ -100,11 +124,11 @@ final class TagActionPointsPassTest extends TestCase
     {
         $container = $this->container();
         $this->action($container, 'a.payment', PaymentAction::class);
-        $this->action($container, 'b.abstract', AbstractAction::class);
+        $this->action($container, 'b.bucket', BucketAction::class);
 
         (new TagActionPointsPass())->process($container);
 
-        self::assertSame([AbstractAction::class, PaymentAction::class], $container->getParameter(TagActionPointsPass::SLO_ACTIONS_PARAMETER));
+        self::assertSame([BucketAction::class, PaymentAction::class], $container->getParameter(TagActionPointsPass::SLO_ACTIONS_PARAMETER));
     }
 
     public function testSkipsAbstractDecoratedAndNonActionServices(): void

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Msstc4Symfony\SloBridgeLogic\Test\Unit;
 
+use Closure;
 use Msstc4Symfony\SloBridgeLogic\DependencyInjection\CompilerPass\TagActionPointsPass;
 use Msstc4Symfony\SloBridgeLogic\SloBridgeLogicBundle;
 use Override;
@@ -26,14 +27,13 @@ final class SloBridgeLogicBundleTest extends TestCase
 
         (new SloBridgeLogicBundle())->build($container);
 
-        $passes = $container->getCompilerPassConfig()->getBeforeOptimizationPasses();
-        $position = static fn (callable $matches): int|string|false => array_search(true, array_map($matches, $passes), true);
-        $ours = $position(static fn (CompilerPassInterface $pass): bool => $pass instanceof TagActionPointsPass);
+        $passes = array_values($container->getCompilerPassConfig()->getBeforeOptimizationPasses());
+        $ours = $this->position($passes, static fn (CompilerPassInterface $pass): bool => $pass instanceof TagActionPointsPass);
 
         self::assertSame(10, TagActionPointsPass::PRIORITY);
         self::assertIsInt($ours);
-        self::assertSame($ours - 1, $position(static fn (CompilerPassInterface $pass): bool => $pass === $above));
-        self::assertSame($ours + 1, $position(static fn (CompilerPassInterface $pass): bool => $pass === $below));
+        self::assertSame($ours - 1, $this->position($passes, static fn (CompilerPassInterface $pass): bool => $pass === $above));
+        self::assertSame($ours + 1, $this->position($passes, static fn (CompilerPassInterface $pass): bool => $pass === $below));
     }
 
     public function testExtensionAliasFollowsTheFamilyNaming(): void
@@ -49,6 +49,21 @@ final class SloBridgeLogicBundleTest extends TestCase
         $extension->load([], $container);
 
         self::assertSame(['service_container'], array_keys($container->getDefinitions()));
+    }
+
+    /**
+     * @param list<CompilerPassInterface> $passes
+     * @param Closure(CompilerPassInterface): bool $matches
+     */
+    private function position(array $passes, Closure $matches): int|false
+    {
+        foreach ($passes as $index => $pass) {
+            if ($matches($pass)) {
+                return $index;
+            }
+        }
+
+        return false;
     }
 
     private function probe(): CompilerPassInterface

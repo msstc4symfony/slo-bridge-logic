@@ -23,14 +23,13 @@ use Symfony\Component\DependencyInjection\Definition;
 /**
  * Tags every logic-bundle Action as a logic_action point (id = Action class) and lists the Actions declaring #[Slo].
  *
- * Runs before slo-bundle discovery (priority -10) and after autoconfiguration (100), see PointTag.
- *
  * @internal
  */
-final class TagActionPointsPass implements CompilerPassInterface
+final readonly class TagActionPointsPass implements CompilerPassInterface
 {
     public const PRIORITY = 10;
 
+    /** Literal copy: logic-bundle's WrapActionsPass::ACTION_TAG is @internal. */
     public const LOGIC_ACTION_TAG = 'msstc4symfony_logic.action';
 
     /** Sorted list<class-string<ActionInterface<OutputInterface>>> of the Actions the SLO middleware measures. */
@@ -49,7 +48,7 @@ final class TagActionPointsPass implements CompilerPassInterface
 
         $actions = $this->actions($container);
         // A name builder's output is unknown at compile time, so the Action histogram label cannot be predicted.
-        $withMetricLabel = $container->findTaggedServiceIds(ActionNameBuilderInterface::class) === [];
+        $withMetricLabel = !$this->hasActionNameBuilder($container);
 
         $pointClasses = [];
         foreach ($actions as [$definition, $class]) {
@@ -80,6 +79,17 @@ final class TagActionPointsPass implements CompilerPassInterface
 
         sort($sloActions);
         $container->setParameter(self::SLO_ACTIONS_PARAMETER, $sloActions);
+    }
+
+    private function hasActionNameBuilder(ContainerBuilder $container): bool
+    {
+        foreach (array_keys($container->findTaggedServiceIds(ActionNameBuilderInterface::class)) as $id) {
+            if (!$container->getDefinition($id)->isAbstract()) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

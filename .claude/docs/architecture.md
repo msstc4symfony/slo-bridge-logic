@@ -6,10 +6,12 @@
 - `TagActionPointsPass` (`src/DependencyInjection/CompilerPass/`):
   - без сервиса `EventRecorderInterface` (slo-bundle) или `ActionNameResolver` (logic-bundle) — `LogicException`
     «SloBridgeLogicBundle needs …: register … in config/bundles.php.»;
+  - `LOGIC_ACTION_TAG` — литерал, т.к. `WrapActionsPass::ACTION_TAG` logic-bundle `@internal`; равенство закреплено
+    `testTheActionTagMatchesLogicBundle`.
   - Actions ищет как `WrapActionsPass::actions()` logic-bundle (тег `msstc4symfony_logic.action`, без abstract и
     декорирующих определений, класс через parameter bag, `is_subclass_of(ActionInterface)`), id сервисов по `sort`;
   - каждой Action — тег `msstc4symfony_slo.point` `{type: logic_action, id: <FQCN>, metric_label: <FQCN>}`;
-    `metric_label` опускается, если есть сервис с тегом `ActionNameBuilderInterface::class` (имя билдера на этапе
+    `metric_label` опускается, если есть неабстрактный сервис с тегом `ActionNameBuilderInterface::class` (имя билдера на этапе
     компиляции неизвестно — такие SLO идут в dedicated);
   - класс с несколькими сервисами тегируется один раз (первый id); если хоть один сервис класса уже несёт тег точки
     (поставило приложение), класс не тегируется вовсе — иначе дубль id точки ломает компиляцию;
