@@ -9,6 +9,7 @@ use Msstc4Symfony\LogicBundle\Application\Action\ActionNameResolver;
 use Msstc4Symfony\LogicBundle\Application\Logging\Builder\ActionNameBuilderInterface;
 use Msstc4Symfony\LogicBundle\DependencyInjection\CompilerPass\WrapActionsPass;
 use Msstc4Symfony\SloBridgeLogic\DependencyInjection\CompilerPass\TagActionPointsPass;
+use Msstc4Symfony\SloBridgeLogic\Infrastructure\Slo\SloMiddleware;
 use Msstc4Symfony\SloBridgeLogic\Test\Fixtures\AbstractAction;
 use Msstc4Symfony\SloBridgeLogic\Test\Fixtures\BucketAction;
 use Msstc4Symfony\SloBridgeLogic\Test\Fixtures\EchoAction;
@@ -107,17 +108,19 @@ final class TagActionPointsPassTest extends TestCase
 
         (new TagActionPointsPass())->process($container);
 
-        self::assertSame([PaymentAction::class], $container->getParameter(TagActionPointsPass::SLO_ACTIONS_PARAMETER));
+        self::assertSame([PaymentAction::class => [PaymentAction::class]], $container->getParameter(TagActionPointsPass::SLO_POINTS_PARAMETER));
+        self::assertTrue($container->hasDefinition(SloMiddleware::class));
     }
 
-    public function testListsNothingWhenNoActionDeclaresSlo(): void
+    public function testListsNothingAndDropsTheMiddlewareWhenNoActionDeclaresSlo(): void
     {
         $container = $this->container();
         $this->action($container, 'echo', EchoAction::class);
 
         (new TagActionPointsPass())->process($container);
 
-        self::assertSame([], $container->getParameter(TagActionPointsPass::SLO_ACTIONS_PARAMETER));
+        self::assertSame([], $container->getParameter(TagActionPointsPass::SLO_POINTS_PARAMETER));
+        self::assertFalse($container->hasDefinition(SloMiddleware::class));
     }
 
     public function testSortsTheListedActions(): void
@@ -128,7 +131,7 @@ final class TagActionPointsPassTest extends TestCase
 
         (new TagActionPointsPass())->process($container);
 
-        self::assertSame([BucketAction::class, PaymentAction::class], $container->getParameter(TagActionPointsPass::SLO_ACTIONS_PARAMETER));
+        self::assertSame([BucketAction::class => [BucketAction::class], PaymentAction::class => [PaymentAction::class]], $container->getParameter(TagActionPointsPass::SLO_POINTS_PARAMETER));
     }
 
     public function testSkipsAbstractDecoratedAndNonActionServices(): void
@@ -150,7 +153,7 @@ final class TagActionPointsPassTest extends TestCase
         // Skipped services sort before both Actions: skipping one must not end the scan.
         self::assertTrue($container->getDefinition('echo')->hasTag(PointTag::TAG));
         self::assertTrue($container->getDefinition('z.payment')->hasTag(PointTag::TAG));
-        self::assertSame([PaymentAction::class], $container->getParameter(TagActionPointsPass::SLO_ACTIONS_PARAMETER));
+        self::assertSame([PaymentAction::class => [PaymentAction::class]], $container->getParameter(TagActionPointsPass::SLO_POINTS_PARAMETER));
     }
 
     public function testTagsAClassServedByTwoServicesOnce(): void
@@ -163,7 +166,7 @@ final class TagActionPointsPassTest extends TestCase
 
         self::assertTrue($container->getDefinition('a.payment')->hasTag(PointTag::TAG));
         self::assertFalse($container->getDefinition('b.payment')->hasTag(PointTag::TAG));
-        self::assertSame([PaymentAction::class], $container->getParameter(TagActionPointsPass::SLO_ACTIONS_PARAMETER));
+        self::assertSame([PaymentAction::class => [PaymentAction::class]], $container->getParameter(TagActionPointsPass::SLO_POINTS_PARAMETER));
     }
 
     public function testLeavesAnAlreadyTaggedServiceAlone(): void
@@ -179,6 +182,31 @@ final class TagActionPointsPassTest extends TestCase
         self::assertSame([$point], $container->getDefinition('z.payment')->getTag(PointTag::TAG));
         self::assertFalse($container->getDefinition('a.payment')->hasTag(PointTag::TAG));
         self::assertTrue($container->getDefinition('b.echo')->hasTag(PointTag::TAG));
+        self::assertSame([PaymentAction::class => ['app.payment']], $container->getParameter(TagActionPointsPass::SLO_POINTS_PARAMETER));
+    }
+
+    public function testMapsEveryLogicActionIdTheApplicationTagged(): void
+    {
+        $container = $this->container();
+        $this->action($container, 'a.payment', PaymentAction::class)->addTag(PointTag::TAG, ['type' => 'logic_action', 'id' => 'pay']);
+        $this->action($container, 'b.payment', PaymentAction::class)->addTag(PointTag::TAG, ['type' => 'logic_action', 'id' => 'checkout']);
+
+        (new TagActionPointsPass())->process($container);
+
+        self::assertSame([PaymentAction::class => ['checkout', 'pay']], $container->getParameter(TagActionPointsPass::SLO_POINTS_PARAMETER));
+    }
+
+    public function testAnActionTaggedOnlyWithAnotherPointTypeIsNotMeasured(): void
+    {
+        $container = $this->container();
+        $this->action($container, 'payment', PaymentAction::class)->addTag(PointTag::TAG, ['type' => 'operation', 'id' => 'payment']);
+        $this->action($container, 'blank', BucketAction::class)->addTag(PointTag::TAG, ['type' => 'logic_action', 'id' => '']);
+
+        (new TagActionPointsPass())->process($container);
+
+        self::assertSame([['type' => 'operation', 'id' => 'payment']], $container->getDefinition('payment')->getTag(PointTag::TAG));
+        self::assertSame([], $container->getParameter(TagActionPointsPass::SLO_POINTS_PARAMETER));
+        self::assertFalse($container->hasDefinition(SloMiddleware::class));
     }
 
     public function testFailsWithoutSloBundle(): void
@@ -212,7 +240,7 @@ final class TagActionPointsPassTest extends TestCase
 
         (new TagActionPointsPass())->process($container);
 
-        self::assertSame([], $container->getParameter(TagActionPointsPass::SLO_ACTIONS_PARAMETER));
+        self::assertSame([], $container->getParameter(TagActionPointsPass::SLO_POINTS_PARAMETER));
     }
 
     private function container(): ContainerBuilder
@@ -220,6 +248,7 @@ final class TagActionPointsPassTest extends TestCase
         $container = new ContainerBuilder();
         $container->register(EventRecorderInterface::class);
         $container->register(ActionNameResolver::class);
+        $container->register(SloMiddleware::class);
 
         return $container;
     }

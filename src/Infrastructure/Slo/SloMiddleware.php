@@ -21,38 +21,48 @@ use Msstc4Symfony\SloBundle\Domain\ValueObject\PointId;
 use Override;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
+use Symfony\Contracts\Service\ResetInterface;
 use Throwable;
 
 /**
- * Records one observation per call; fanning it out to every #[Slo] of the Action is slo-bundle's job.
+ * Records one observation per call and point id; fanning it out to every #[Slo] of the point is slo-bundle's job.
  *
  * @internal
  */
 #[AsActionMiddleware(priority: self::PRIORITY)]
-final readonly class SloMiddleware implements ActionMiddlewareInterface
+final class SloMiddleware implements ActionMiddlewareInterface, ResetInterface
 {
     public const PRIORITY = 350;
 
+    /** @var Closure(): (int|float) monotonic nanoseconds */
+    private readonly Closure $clock;
+
+    /** @var array<string, array<class-string<Throwable>, class-string<Throwable>>> Action class => exception classes warned about since the last reset */
+    private array $warned = [];
+
     /**
-     * @param list<class-string<ActionInterface<OutputInterface>>> $sloActions Actions declaring at least one #[Slo]
+     * @param array<class-string<ActionInterface<OutputInterface>>, non-empty-list<non-empty-string>> $sloPoints Actions declaring #[Slo] => their logic_action point ids
+     * @param (Closure(): (int|float))|null $clock monotonic nanoseconds, hrtime(true) by default
      */
     public function __construct(
-        private EventRecorderInterface $recorder,
-        private LoggerInterface $logger = new NullLogger(),
-        private array $sloActions = [],
+        private readonly EventRecorderInterface $recorder,
+        private readonly LoggerInterface $logger = new NullLogger(),
+        private readonly array $sloPoints = [],
+        ?Closure $clock = null,
     ) {
+        $this->clock = $clock ?? static fn (): int|float => hrtime(true);
     }
 
     #[Override]
     public function supports(ActionContext $context): bool
     {
-        return \in_array($context->actionClass, $this->sloActions, true);
+        return isset($this->sloPoints[$context->actionClass]);
     }
 
     #[Override]
     public function handle(InputInterface $input, ActionContext $context, Closure $next): OutputInterface
     {
-        $start = hrtime(true);
+        $start = ($this->clock)();
         $failure = null;
 
         try {
@@ -66,24 +76,40 @@ final readonly class SloMiddleware implements ActionMiddlewareInterface
         }
     }
 
+    #[Override]
+    public function reset(): void
+    {
+        $this->warned = [];
+    }
+
     private function record(ActionContext $context, ?Throwable $failure, int|float $start): void
     {
-        $seconds = (hrtime(true) - $start) / 1e9;
+        $seconds = (($this->clock)() - $start) / 1e9;
 
-        try {
-            $this->recorder->record(new Input(
-                PointId::of(PointType::LogicAction, $context->actionClass),
-                Observation::outcome(PointType::LogicAction, $this->outcome(ActionOutcome::of($failure)), $seconds),
-            ));
-        } catch (Throwable $exception) {
-            $this->warn($context, $exception);
+        foreach ($this->sloPoints[$context->actionClass] ?? [] as $id) {
+            try {
+                $this->recorder->record(new Input(
+                    PointId::of(PointType::LogicAction, $id),
+                    Observation::outcome(PointType::LogicAction, $this->outcome(ActionOutcome::of($failure)), $seconds),
+                ));
+            } catch (Throwable $exception) {
+                $this->warn($context, PointType::LogicAction->value . ':' . $id, $exception);
+            }
         }
     }
 
-    private function warn(ActionContext $context, Throwable $exception): void
+    private function warn(ActionContext $context, string $point, Throwable $exception): void
     {
+        // Once per Action and exception class until kernel.reset: a storage outage must not flood the log.
+        $exceptionClass = $exception::class;
+        if (isset($this->warned[$context->actionClass][$exceptionClass])) {
+            return;
+        }
+
+        $this->warned[$context->actionClass][$exceptionClass] = $exceptionClass;
+
         try {
-            $this->logger->warning('SLO event of a logic action was not recorded.', ['action' => $context->actionClass, 'exception' => $exception]);
+            $this->logger->warning('SLO event of a logic action was not recorded.', ['action' => $context->actionClass, 'point' => $point, 'exception' => $exception]);
         } catch (Throwable) {
             // A broken logger must neither fail the Action nor replace its exception.
         }

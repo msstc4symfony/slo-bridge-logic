@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Msstc4Symfony\SloBridgeLogic\Test\Integration;
 
+use Monolog\Handler\TestHandler;
 use Msstc4Symfony\LogicBundle\Application\Logging\LoggingMiddleware;
 use Msstc4Symfony\LogicBundle\Application\Pipeline\MiddlewareChainInterface;
 use Msstc4Symfony\MetricsBridgeLogic\Infrastructure\Metrics\LogicMetric;
@@ -12,6 +13,7 @@ use Msstc4Symfony\SloBridgeLogic\DependencyInjection\CompilerPass\TagActionPoint
 use Msstc4Symfony\SloBridgeLogic\Infrastructure\Slo\SloMiddleware;
 use Msstc4Symfony\SloBridgeLogic\Test\Fixtures\BrokenAction;
 use Msstc4Symfony\SloBridgeLogic\Test\Fixtures\BucketAction;
+use Msstc4Symfony\SloBridgeLogic\Test\Fixtures\CheckoutAction;
 use Msstc4Symfony\SloBridgeLogic\Test\Fixtures\EchoAction;
 use Msstc4Symfony\SloBridgeLogic\Test\Fixtures\EchoInput;
 use Msstc4Symfony\SloBridgeLogic\Test\Fixtures\EchoOutput;
@@ -39,37 +41,40 @@ use Throwable;
 #[CoversNothing]
 final class KernelBridgeTest extends TestCase
 {
-    private TestKernel $kernel;
+    private ?TestKernel $defaultKernel = null;
 
     #[Override]
     protected function setUp(): void
     {
         (new Filesystem())->remove(TestKernel::cacheRoot());
-        $this->kernel = $this->boot(new TestKernel('test', false));
     }
 
     #[Override]
     protected function tearDown(): void
     {
-        // Guarded so that a failing setUp() is reported instead of an uninitialised property.
-        if (isset($this->kernel)) {
-            $this->kernel->shutdown();
-        }
+        $this->defaultKernel?->shutdown();
 
         (new Filesystem())->remove(TestKernel::cacheRoot());
     }
 
-    public function testResourceLoadedActionsAreListedForTheMiddleware(): void
+    public function testResourceLoadedActionsAreMappedForTheMiddleware(): void
     {
         self::assertSame(
-            [BrokenAction::class, BucketAction::class, PaymentAction::class, RefundAction::class, StrictRefundAction::class],
-            $this->kernel->getContainer()->getParameter(TagActionPointsPass::SLO_ACTIONS_PARAMETER),
+            [
+                BrokenAction::class => [BrokenAction::class],
+                BucketAction::class => [BucketAction::class],
+                CheckoutAction::class => ['checkout'],
+                PaymentAction::class => [PaymentAction::class],
+                RefundAction::class => [RefundAction::class],
+                StrictRefundAction::class => [StrictRefundAction::class],
+            ],
+            $this->kernel()->getContainer()->getParameter(TagActionPointsPass::SLO_POINTS_PARAMETER),
         );
     }
 
     public function testTheCatalogHoldsBothSlosOfOneAction(): void
     {
-        $catalog = $this->container($this->kernel)->get(SloCatalogInterface::class);
+        $catalog = $this->container($this->kernel())->get(SloCatalogInterface::class);
         self::assertInstanceOf(SloCatalogInterface::class, $catalog);
 
         $names = array_map(
@@ -81,9 +86,21 @@ final class KernelBridgeTest extends TestCase
         self::assertSame(['payment.fast', 'payment.run'], $names);
     }
 
+    public function testAnActionTheApplicationTaggedIsMeasuredUnderItsPointId(): void
+    {
+        $catalog = $this->container($this->kernel())->get(SloCatalogInterface::class);
+        self::assertInstanceOf(SloCatalogInterface::class, $catalog);
+        self::assertCount(1, $catalog->forPoint(PointId::of(PointType::LogicAction, 'checkout')));
+        self::assertSame([], $catalog->forPoint(PointId::of(PointType::LogicAction, CheckoutAction::class)));
+
+        $this->call($this->kernel(), CheckoutAction::class);
+
+        self::assertSame([['checkout.run', 'availability', 'good']], $this->sloEvents());
+    }
+
     public function testTwoSlosOnOneActionAreCountedIndependently(): void
     {
-        $this->call($this->kernel, PaymentAction::class);
+        $this->call($this->kernel(), PaymentAction::class);
 
         self::assertSame(
             [['payment.fast', 'latency', 'good'], ['payment.run', 'availability', 'good'], ['payment.run', 'latency', 'good']],
@@ -120,13 +137,13 @@ final class KernelBridgeTest extends TestCase
             self::assertSame(MetricsMiddleware::class, $classes[$slo - 1] ?? null);
         }
 
-        $this->call($this->kernel, EchoAction::class);
+        $this->call($this->kernel(), EchoAction::class);
         self::assertSame([], $this->sloEvents());
     }
 
     public function testStrategyAObjectivesWriteNoDedicatedEvents(): void
     {
-        $this->assertBucketActionUsesTheHistogram($this->kernel);
+        $this->assertBucketActionUsesTheHistogram($this->kernel());
     }
 
     public function testBundleOrderDoesNotChangeTheStrategy(): void
@@ -147,6 +164,11 @@ final class KernelBridgeTest extends TestCase
         try {
             self::assertSame('paid', $this->call($kernel, PaymentAction::class, new EchoInput('paid'))->text);
             self::assertSame(BrokenAction::failure(), $this->failure(BrokenAction::class, $kernel));
+
+            // Proves the writes really reached the broken storage: metrics-bundle logged each lost one.
+            $handler = $this->container($kernel)->get('monolog.handler.main');
+            self::assertInstanceOf(TestHandler::class, $handler);
+            self::assertTrue($handler->hasErrorThatContains('Cannot save metric "slo_events_total"'));
         } finally {
             $kernel->shutdown();
         }
@@ -154,7 +176,7 @@ final class KernelBridgeTest extends TestCase
 
     public function testCoverageReportsLogicActions(): void
     {
-        $tester = new CommandTester((new Application($this->kernel))->find('slo:coverage'));
+        $tester = new CommandTester((new Application($this->kernel()))->find('slo:coverage'));
         $tester->execute(['--format' => 'json']);
 
         $report = json_decode($tester->getDisplay(), true, 512, \JSON_THROW_ON_ERROR);
@@ -198,7 +220,7 @@ final class KernelBridgeTest extends TestCase
     private function sloEvents(?TestKernel $kernel = null): array
     {
         $events = [];
-        foreach ($this->recorder($kernel ?? $this->kernel)->calls as $call) {
+        foreach ($this->recorder($kernel ?? $this->kernel())->calls as $call) {
             if ($call['method'] !== 'increment' || $call['metric'] !== SloMetric::EVENTS) {
                 continue;
             }
@@ -238,7 +260,7 @@ final class KernelBridgeTest extends TestCase
         $caught = null;
 
         try {
-            $this->call($kernel ?? $this->kernel, $action);
+            $this->call($kernel ?? $this->kernel(), $action);
         } catch (Throwable $exception) {
             $caught = $exception;
         }
@@ -255,7 +277,7 @@ final class KernelBridgeTest extends TestCase
      */
     private function middlewareClasses(string $action): array
     {
-        $service = $this->container($this->kernel)->get($action);
+        $service = $this->container($this->kernel())->get($action);
         self::assertInstanceOf(MiddlewareChainInterface::class, $service);
 
         return array_map(static fn (object $middleware): string => $middleware::class, $service->middlewares());
@@ -263,7 +285,7 @@ final class KernelBridgeTest extends TestCase
 
     private function recorder(?TestKernel $kernel = null): RecordingMetricRecorder
     {
-        $recorder = $this->container($kernel ?? $this->kernel)->get(RecordingMetricRecorder::class);
+        $recorder = $this->container($kernel ?? $this->kernel())->get(RecordingMetricRecorder::class);
         self::assertInstanceOf(RecordingMetricRecorder::class, $recorder);
 
         return $recorder;
@@ -275,6 +297,11 @@ final class KernelBridgeTest extends TestCase
         self::assertInstanceOf(ContainerInterface::class, $container);
 
         return $container;
+    }
+
+    private function kernel(): TestKernel
+    {
+        return $this->defaultKernel ??= $this->boot(new TestKernel('test', false));
     }
 
     private function boot(TestKernel $kernel): TestKernel

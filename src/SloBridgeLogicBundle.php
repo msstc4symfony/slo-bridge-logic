@@ -30,7 +30,7 @@ final class SloBridgeLogicBundle extends AbstractBundle
     public function loadExtension(array $config, ContainerConfigurator $container, ContainerBuilder $builder): void
     {
         // The pass overwrites it; set here so services.php can reference it before the pass runs.
-        $container->parameters()->set(TagActionPointsPass::SLO_ACTIONS_PARAMETER, []);
+        $container->parameters()->set(TagActionPointsPass::SLO_POINTS_PARAMETER, []);
         $container->import(__DIR__ . '/Resources/config/services.php');
     }
 }

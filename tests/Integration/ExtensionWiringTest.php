@@ -40,8 +40,9 @@ final class ExtensionWiringTest extends TestCase
         $extension->load([], $container);
 
         self::assertSame(['service_container', SloMiddleware::class], array_keys($container->getDefinitions()));
-        self::assertSame([], $container->getParameter(TagActionPointsPass::SLO_ACTIONS_PARAMETER));
+        self::assertSame([], $container->getParameter(TagActionPointsPass::SLO_POINTS_PARAMETER));
         self::assertSame([['channel' => 'slo_bundle']], $container->getDefinition(SloMiddleware::class)->getTag('monolog.logger'));
+        self::assertSame([['method' => 'reset']], $container->getDefinition(SloMiddleware::class)->getTag('kernel.reset'));
     }
 
     public function testTheMiddlewareWorksWithoutALoggerService(): void

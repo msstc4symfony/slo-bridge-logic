@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Msstc4Symfony\SloBridgeLogic\Test\Unit;
 
 use Closure;
+use LogicException;
 use Msstc4Symfony\LogicBundle\Application\Action\InputInterface;
 use Msstc4Symfony\LogicBundle\Application\Action\OutputInterface;
 use Msstc4Symfony\LogicBundle\Application\Pipeline\ActionContext;
@@ -18,6 +19,7 @@ use Msstc4Symfony\SloBridgeLogic\Test\Fixtures\RecordingEventRecorder;
 use Msstc4Symfony\SloBridgeLogic\Test\Fixtures\RecordingLogger;
 use Msstc4Symfony\SloBridgeLogic\Test\Fixtures\RejectedPayment;
 use Msstc4Symfony\SloBundle\Application\Evaluation\RecordEvent\Input;
+use Msstc4Symfony\SloBundle\Application\Port\EventRecorderInterface;
 use Msstc4Symfony\SloBundle\Domain\Enum\Outcome;
 use Msstc4Symfony\SloBundle\Domain\Enum\PointType;
 use Msstc4Symfony\SloBundle\Domain\ValueObject\PointId;
@@ -34,6 +36,8 @@ use Throwable;
 #[CoversClass(SloMiddleware::class)]
 final class SloMiddlewareTest extends TestCase
 {
+    private const POINTS = [PaymentAction::class => [PaymentAction::class]];
+
     private RecordingEventRecorder $recorder;
 
     #[Override]
@@ -61,9 +65,59 @@ final class SloMiddlewareTest extends TestCase
         self::assertTrue($input->point->equals(PointId::of(PointType::LogicAction, PaymentAction::class)));
         self::assertSame(PointType::LogicAction, $input->observation->pointType);
         self::assertSame(Outcome::Success, $input->observation->outcome);
-        self::assertGreaterThanOrEqual(0.0, $input->observation->durationSeconds);
-        // Far above any real run, far below a duration computed from the raw monotonic clock.
-        self::assertLessThan(60.0, $input->observation->durationSeconds);
+    }
+
+    public function testMeasuresTheDurationOnTheInjectedClock(): void
+    {
+        $ticks = [5_000_000_000, 5_250_000_000];
+        $clock = static function () use (&$ticks): int {
+            $tick = array_shift($ticks);
+            self::assertIsInt($tick);
+
+            return $tick;
+        };
+        $middleware = new SloMiddleware($this->recorder, new RecordingLogger(), self::POINTS, $clock);
+
+        $this->handle($middleware, static fn (InputInterface $input): OutputInterface => new EchoOutput('ok'));
+
+        self::assertSame(0.25, $this->singleInput()->observation->durationSeconds);
+    }
+
+    public function testRecordsOnEveryPointIdOfTheAction(): void
+    {
+        $middleware = new SloMiddleware($this->recorder, new RecordingLogger(), [PaymentAction::class => ['checkout', PaymentAction::class]]);
+
+        $this->handle($middleware, static fn (InputInterface $input): OutputInterface => new EchoOutput('ok'));
+
+        self::assertSame(
+            ['logic_action:checkout', 'logic_action:' . PaymentAction::class],
+            array_map(static fn (Input $input): string => $input->point->toString(), $this->recorder->inputs),
+        );
+    }
+
+    public function testAFailureOnOnePointStillRecordsTheOthers(): void
+    {
+        $logger = new RecordingLogger();
+        $recorder = new class implements EventRecorderInterface {
+            /** @var list<Input> */
+            public array $inputs = [];
+
+            #[Override]
+            public function record(Input $input): void
+            {
+                if ($input->point->id === 'checkout') {
+                    throw new RuntimeException('storage down');
+                }
+
+                $this->inputs[] = $input;
+            }
+        };
+        $middleware = new SloMiddleware($recorder, $logger, [PaymentAction::class => ['checkout', PaymentAction::class]]);
+
+        $this->handle($middleware, static fn (InputInterface $input): OutputInterface => new EchoOutput('ok'));
+
+        self::assertCount(1, $recorder->inputs);
+        self::assertSame('logic_action:checkout', $logger->records[0]['context']['point'] ?? null);
     }
 
     public function testRecordsAnErrorAndRethrowsTheSameException(): void
@@ -105,7 +159,7 @@ final class SloMiddlewareTest extends TestCase
     {
         $logger = new RecordingLogger();
         $failure = new RuntimeException('storage down');
-        $middleware = new SloMiddleware(new RecordingEventRecorder($failure), $logger, [PaymentAction::class]);
+        $middleware = new SloMiddleware(new RecordingEventRecorder($failure), $logger, self::POINTS);
         $output = new EchoOutput('ok');
 
         self::assertSame($output, $this->handle($middleware, static fn (InputInterface $input): OutputInterface => $output));
@@ -113,13 +167,14 @@ final class SloMiddlewareTest extends TestCase
         self::assertSame(LogLevel::WARNING, $logger->records[0]['level']);
         self::assertSame('SLO event of a logic action was not recorded.', $logger->records[0]['message']);
         self::assertSame(PaymentAction::class, $logger->records[0]['context']['action'] ?? null);
+        self::assertSame('logic_action:' . PaymentAction::class, $logger->records[0]['context']['point'] ?? null);
         self::assertSame($failure, $logger->records[0]['context']['exception'] ?? null);
     }
 
     public function testARecorderFailureKeepsTheActionException(): void
     {
         $logger = new RecordingLogger();
-        $middleware = new SloMiddleware(new RecordingEventRecorder(new RuntimeException('storage down')), $logger, [PaymentAction::class]);
+        $middleware = new SloMiddleware(new RecordingEventRecorder(new RuntimeException('storage down')), $logger, self::POINTS);
 
         $this->assertRethrows(new RuntimeException('boom'), $middleware);
 
@@ -132,7 +187,7 @@ final class SloMiddlewareTest extends TestCase
         $middleware = new SloMiddleware(
             new RecordingEventRecorder(new RuntimeException('storage down')),
             new RecordingLogger(new RuntimeException('logger down')),
-            [PaymentAction::class],
+            self::POINTS,
         );
         $output = new EchoOutput('ok');
 
@@ -144,10 +199,56 @@ final class SloMiddlewareTest extends TestCase
         $middleware = new SloMiddleware(
             new RecordingEventRecorder(new RuntimeException('storage down')),
             new RecordingLogger(new RuntimeException('logger down')),
-            [PaymentAction::class],
+            self::POINTS,
         );
 
         $this->assertRethrows(new RuntimeException('boom'), $middleware);
+    }
+
+    public function testWarnsOncePerActionAndExceptionClassUntilReset(): void
+    {
+        $logger = new RecordingLogger();
+        $points = [PaymentAction::class => [PaymentAction::class], EchoAction::class => [EchoAction::class]];
+        $middleware = new SloMiddleware(new RecordingEventRecorder(new RuntimeException('storage down')), $logger, $points);
+        $ok = static fn (InputInterface $input): OutputInterface => new EchoOutput('ok');
+
+        $this->handle($middleware, $ok);
+        $this->handle($middleware, $ok);
+        self::assertCount(1, $logger->records);
+
+        $middleware->handle(new EchoInput(), new ActionContext(EchoAction::class), $ok);
+        self::assertCount(2, $logger->records);
+
+        $middleware->reset();
+        $this->handle($middleware, $ok);
+        self::assertCount(3, $logger->records);
+    }
+
+    public function testWarnsAgainForAnotherExceptionClass(): void
+    {
+        $logger = new RecordingLogger();
+        $ok = static fn (InputInterface $input): OutputInterface => new EchoOutput('ok');
+
+        $failures = [new RuntimeException('down'), new LogicException('broken'), new RuntimeException('still down')];
+        $recorder = new class($failures) implements EventRecorderInterface {
+            /** @param list<Throwable> $failures */
+            public function __construct(private array $failures)
+            {
+            }
+
+            #[Override]
+            public function record(Input $input): void
+            {
+                throw array_shift($this->failures) ?? new RuntimeException('exhausted');
+            }
+        };
+        $middleware = new SloMiddleware($recorder, $logger, self::POINTS);
+
+        $this->handle($middleware, $ok);
+        $this->handle($middleware, $ok);
+        $this->handle($middleware, $ok);
+
+        self::assertSame(['down', 'broken'], array_map(static fn (array $record): string => $record['context']['exception'] instanceof Throwable ? $record['context']['exception']->getMessage() : '', $logger->records));
     }
 
     public function testPriorityIs350(): void
@@ -161,7 +262,7 @@ final class SloMiddlewareTest extends TestCase
 
     private function middleware(): SloMiddleware
     {
-        return new SloMiddleware($this->recorder, new RecordingLogger(), [PaymentAction::class]);
+        return new SloMiddleware($this->recorder, new RecordingLogger(), self::POINTS);
     }
 
     /**

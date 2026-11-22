@@ -14,7 +14,8 @@ return static function (ContainerConfigurator $container): void {
 
     // $logger stays autowired: without a logger service the NullLogger default applies (ignoreOnInvalid would pass null).
     $services->set(SloMiddleware::class)
-        ->arg('$sloActions', param(TagActionPointsPass::SLO_ACTIONS_PARAMETER))
+        ->arg('$sloPoints', param(TagActionPointsPass::SLO_POINTS_PARAMETER))
         ->tag('monolog.logger', ['channel' => 'slo_bundle'])
+        ->tag('kernel.reset', ['method' => 'reset'])
     ;
 };

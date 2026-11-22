@@ -9,8 +9,10 @@ use Msstc4Symfony\MetricsBridgeLogic\MetricsBridgeLogicBundle;
 use Msstc4Symfony\MetricsBundle\Application\Port\MetricRecorderInterface;
 use Msstc4Symfony\MetricsBundle\MetricsBundle;
 use Msstc4Symfony\SloBridgeLogic\SloBridgeLogicBundle;
+use Msstc4Symfony\SloBridgeLogic\Test\Fixtures\CheckoutAction;
 use Msstc4Symfony\SloBridgeLogic\Test\Fixtures\RecordingMetricRecorder;
 use Msstc4Symfony\SloBridgeLogic\Test\Fixtures\UnreachableStorage;
+use Msstc4Symfony\SloBundle\Application\Discovery\PointTag;
 use Msstc4Symfony\SloBundle\SloBundle;
 use Override;
 use Prometheus\Storage\Adapter;
@@ -100,9 +102,10 @@ final class TestKernel extends Kernel
             $services->alias(MetricRecorderInterface::class, RecordingMetricRecorder::class);
         }
         // Resource loading with autoconfiguration, as applications register their Actions.
-        $services->defaults()->autowire()->autoconfigure()->public()
-            ->load('Msstc4Symfony\SloBridgeLogic\Test\Fixtures\\', \dirname(__DIR__, 2) . '/Fixtures/*Action.php')
-        ;
+        $defaults = $services->defaults()->autowire()->autoconfigure()->public();
+        $defaults->load('Msstc4Symfony\SloBridgeLogic\Test\Fixtures\\', \dirname(__DIR__, 2) . '/Fixtures/*Action.php');
+        // An application-chosen point id: the bridge leaves the service alone and measures under this id.
+        $defaults->set(CheckoutAction::class)->tag(PointTag::TAG, ['type' => 'logic_action', 'id' => 'checkout']);
     }
 
     /**
