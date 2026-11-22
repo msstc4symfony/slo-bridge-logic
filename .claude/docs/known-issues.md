@@ -21,3 +21,9 @@
   Rector (`withPhpVersion(PHP_82)`) и CS-Fixer (`new_expression_parentheses`) обратно не поднимают.
   `#[Override]` (8.3) допустим: на 8.2 атрибут не инстанцируется. Функции 8.4 (`array_any/all/find`) —
   только с `symfony/polyfill-php84` в `require`.
+- **`service('logger')->ignoreOnInvalid()` для `LoggerInterface $logger = new NullLogger()` не годится.** Если за ним
+  есть ещё аргумент (`$sloActions`), `ResolveInvalidReferencesPass` подставляет `null`/сдвигает аргументы, и без сервиса
+  `logger` — `TypeError`. `$logger` оставлять на autowire (без сервиса применяется default `NullLogger`) и вешать тег
+  `monolog.logger`; закреплено `SloBridgeLogicBundleTest::testTheMiddlewareWorksWithoutALoggerService`.
+- **Синтетические сервисы в тестовом `ContainerBuilder`** задавать через `set()` после `compile()`: заданные до
+  компиляции не находятся при создании сервиса из определения.
