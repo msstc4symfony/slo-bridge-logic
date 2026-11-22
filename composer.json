@@ -64,8 +64,13 @@
     "phpstan/phpstan-strict-rules": "^2.0",
     "phpstan/phpstan-symfony": "^2.0",
     "phpunit/phpunit": ">=11.0",
+    "promphp/prometheus_client_php": "^2.13",
     "rector/rector": "^2.1",
-    "roave/security-advisories": "dev-latest"
+    "roave/security-advisories": "dev-latest",
+    "symfony/console": "^7.4|^8.0",
+    "symfony/filesystem": "^7.4|^8.0",
+    "symfony/framework-bundle": "^7.4|^8.0",
+    "symfony/monolog-bundle": "^3.11|^4.0"
   },
   "suggest": {
     "msstc4symfony/metrics-bridge-logic": "Lets logic SLOs read the existing Action duration histogram instead of dedicated counters"

@@ -28,6 +28,8 @@
     «SLO event of a logic action was not recorded.» `{action, exception}`, сам вызов логгера тоже в `try`;
   - wiring: autowire + autoconfigure, `$sloActions` = `param(SLO_ACTIONS_PARAMETER)`, `$logger` автовайрится с тегом
     `monolog.logger` channel `slo_bundle` (см. known-issues про `ignoreOnInvalid`).
+- Автоконфигурированные и загруженные через `load()` Actions к priority 10 уже имеют разрешимый класс (instanceof
+  применён на 100) — закреплено `KernelBridgeTest::testResourceLoadedActionsAreListedForTheMiddleware`.
 - Слои (`deptrac.yaml`) — копия `bundle-standard/templates/deptrac.yaml` с полным каноническим ruleset;
   `BundleRoot` = `^…\\SloBridgeLogicBundle$`. `verify-standard` сверяет его с шаблоном.
 - `#[Override]` на всех переопределениях — PHPStan `checkMissingOverrideMethodAttribute` из шаблона.

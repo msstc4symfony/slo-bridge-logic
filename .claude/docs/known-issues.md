@@ -24,6 +24,22 @@
 - **`service('logger')->ignoreOnInvalid()` для `LoggerInterface $logger = new NullLogger()` не годится.** Без сервиса
   `logger` аргумент с ignore-on-invalid разрешается в `null` (default-значение параметра не используется), и
   типизированный ненулевой параметр отвергает его с `TypeError`. `$logger` оставлять на autowire (без сервиса применяется default `NullLogger`) и вешать тег
-  `monolog.logger`; закреплено `SloBridgeLogicBundleTest::testTheMiddlewareWorksWithoutALoggerService`.
+  `monolog.logger`; закреплено `ExtensionWiringTest::testTheMiddlewareWorksWithoutALoggerService`.
 - **Синтетические сервисы в тестовом `ContainerBuilder`** задавать через `set()` после `compile()`: заданные до
   компиляции не находятся при создании сервиса из определения.
+- **Unit-тест, исполняющий `src/Resources/config/services.php`, risky под coverage** (`beStrictAboutCoverageMetadata`,
+  файл-замыкание нельзя указать в `#[CoversClass]`): `make test` зелёный, а `make infection` падает на начальном
+  прогоне. Такие тесты живут в `tests/Integration/ExtensionWiringTest.php` с `#[CoversNothing]`.
+- **«Недоступное хранилище» в kernel-тесте моделировать на уровне `Prometheus\Storage\Adapter`**
+  (`UnreachableStorage`), а не бросающим `MetricRecorderInterface`: настоящий `PrometheusMetricRecorder` сам
+  глотает сбои хранилища, а бросающий recorder вылетает из `ErrorCollector::incError()` через monolog
+  `HandlerDecorator` metrics-bundle, когда `LoggingMiddleware` логирует ошибку Action, и подменяет её исключение.
+  Это не путь SLO-кода; бросающий recorder нарушает реальный контракт.
+- **Варианты `TestKernel`** (`metricsBridgeAfterSlo`, `unreachableStorage`) различаются и каталогом кэша, и
+  `getContainerClass()`: с одним именем класса второе ядро того же процесса получило бы первый контейнер.
+- **Эквивалентные мутанты (6), MSI 90 % на 2026-11-22 UTC, пороги CI 88:** `true`→`false` в
+  `$pointClasses[$class] = true` (×2, проверка через `isset`); `getReflectionClass($class, false)` → `true`, `?->` →
+  `->` и перестановка `!== []` (класс уже автозагружен `is_subclass_of`, `getAttributes()` всегда массив, результат
+  читается как truthy); `parent::build()` в бандле (`AbstractBundle::build()` пуст).
+- **Верхняя граница длительности в `SloMiddlewareTest`** — 60 с, не 1 с: 1 с флейкала, а без границы выживает мутант
+  `hrtime(true) + $start` (даёт ~2× uptime в секундах).

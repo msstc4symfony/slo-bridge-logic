@@ -139,6 +139,7 @@ final class TagActionPointsPassTest extends TestCase
         $this->action($container, 'echo.decorator', PaymentAction::class)->setDecoratedService('echo');
         $this->action($container, 'not_an_action', NotAnAction::class);
         $this->action($container, 'missing', 'App\Missing\Action');
+        $this->action($container, 'z.payment', PaymentAction::class);
 
         (new TagActionPointsPass())->process($container);
 
@@ -146,7 +147,10 @@ final class TagActionPointsPassTest extends TestCase
             self::assertFalse($container->getDefinition($id)->hasTag(PointTag::TAG), $id);
         }
 
-        self::assertSame([], $container->getParameter(TagActionPointsPass::SLO_ACTIONS_PARAMETER));
+        // Skipped services sort before both Actions: skipping one must not end the scan.
+        self::assertTrue($container->getDefinition('echo')->hasTag(PointTag::TAG));
+        self::assertTrue($container->getDefinition('z.payment')->hasTag(PointTag::TAG));
+        self::assertSame([PaymentAction::class], $container->getParameter(TagActionPointsPass::SLO_ACTIONS_PARAMETER));
     }
 
     public function testTagsAClassServedByTwoServicesOnce(): void
@@ -168,11 +172,13 @@ final class TagActionPointsPassTest extends TestCase
         $point = ['type' => 'logic_action', 'id' => 'app.payment'];
         $this->action($container, 'z.payment', PaymentAction::class)->addTag(PointTag::TAG, $point);
         $this->action($container, 'a.payment', PaymentAction::class);
+        $this->action($container, 'b.echo', EchoAction::class);
 
         (new TagActionPointsPass())->process($container);
 
         self::assertSame([$point], $container->getDefinition('z.payment')->getTag(PointTag::TAG));
         self::assertFalse($container->getDefinition('a.payment')->hasTag(PointTag::TAG));
+        self::assertTrue($container->getDefinition('b.echo')->hasTag(PointTag::TAG));
     }
 
     public function testFailsWithoutSloBundle(): void

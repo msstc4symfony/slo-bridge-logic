@@ -62,6 +62,8 @@ final class SloMiddlewareTest extends TestCase
         self::assertSame(PointType::LogicAction, $input->observation->pointType);
         self::assertSame(Outcome::Success, $input->observation->outcome);
         self::assertGreaterThanOrEqual(0.0, $input->observation->durationSeconds);
+        // Far above any real run, far below a duration computed from the raw monotonic clock.
+        self::assertLessThan(60.0, $input->observation->durationSeconds);
     }
 
     public function testRecordsAnErrorAndRethrowsTheSameException(): void
