@@ -25,10 +25,11 @@ slo-bundle 1.0.0-rc.2 is unreleased: develop against the git-ignored local profi
 
 - `SloBridgeLogicBundle` (`AbstractBundle`, no config tree) adds `TagActionPointsPass` (`TYPE_BEFORE_OPTIMIZATION`, priority 10)
   and imports `src/Resources/config/services.php`.
-- `TagActionPointsPass` tags every `msstc4symfony_logic.action` service as a slo-bundle `logic_action` point and stores the
-  Actions declaring `#[Slo]` in the parameter `msstc4symfony_slo_bridge_logic.slo_actions`.
-- `SloMiddleware` (`#[AsActionMiddleware(priority: 350)]`) records one slo-bundle event per call of those Actions,
-  fail-open (warnings on channel `slo_bundle`).
+- `TagActionPointsPass` tags every `msstc4symfony_logic.action` service as a slo-bundle `logic_action` point (unless the
+  application tagged it) and maps the Actions declaring `#[Slo]` to their `logic_action` point ids in the parameter
+  `msstc4symfony_slo_bridge_logic.slo_points`; with an empty map it removes the middleware.
+- `SloMiddleware` (`#[AsActionMiddleware(priority: 350)]`) records one slo-bundle event per call and point id,
+  fail-open (warnings on channel `slo_bundle`, once per Action and exception class until `kernel.reset`).
 - Layers and allowed dependencies are enforced by `deptrac.yaml`.
 
 Details: `.claude/docs/architecture.md`. **Read `.claude/docs/known-issues.md` before chasing a

@@ -24,8 +24,12 @@ composer config repositories.msstc4symfony-logic vcs https://github.com/msstc4sy
 composer config repositories.msstc4symfony-metrics vcs https://github.com/msstc4symfony/metrics-bundle
 composer config repositories.msstc4symfony-sql-labeller vcs https://github.com/msstc4symfony/sql-labeller
 composer config repositories.msstc4symfony-slo-bridge-logic vcs https://github.com/msstc4symfony/slo-bridge-logic
-composer require msstc4symfony/slo-bridge-logic:^1.0.0-rc.1
+composer require msstc4symfony/slo-bridge-logic:^1.0.0-rc.1 msstc4symfony/slo-bundle:^1.0.0-rc.2
 ```
+
+Both are release candidates: with `minimum-stability: stable` Composer accepts an RC only for a package the root
+requires with an RC constraint, so slo-bundle has to be named too (or set `minimum-stability: rc` with
+`prefer-stable: true`).
 
 Register the bridge in `config/bundles.php` alongside the bundles it connects. The order does not matter, also not
 relative to metrics-bridge-logic:
@@ -38,6 +42,8 @@ Msstc4Symfony\SloBridgeLogic\SloBridgeLogicBundle::class => ['all' => true],
 ```
 
 Without SloBundle or LogicBundle the container fails to compile with a message naming the missing bundle.
+metrics-bundle is a direct requirement because MetricsBundle has to be registered too: slo-bundle writes its
+counters and reads the Strategy A series through it.
 
 ## Configuration
 
@@ -47,6 +53,7 @@ The bridge has no configuration tree. SLO defaults (`defaults.logic.expected_fai
 ## Declaring an SLO on an Action
 
 ```php
+use Msstc4Symfony\LogicBundle\Application\Action\ActionInterface;
 use Msstc4Symfony\SloBundle\Application\Attribute\Availability;
 use Msstc4Symfony\SloBundle\Application\Attribute\Latency;
 use Msstc4Symfony\SloBundle\Application\Attribute\Slo;
@@ -66,8 +73,9 @@ final class PaymentAction implements ActionInterface
   `ActionNameBuilderInterface` (logic-bundle), the label is unknowable at compile time: it is omitted and the SLOs of
   every Action use dedicated counters.
 - An Action class served by several services is one point. If the application tagged an Action service as an SLO
-  point itself, the bridge leaves it alone; it keeps being measured only if its point id is the Action FQCN, so
-  **tag it with id = FQCN or let the bridge tag it**.
+  point itself (`msstc4symfony_slo.point`), the bridge leaves the class alone and records its events under every
+  `logic_action` id the application chose, e.g. `{type: logic_action, id: checkout}` is measured as
+  `logic_action:checkout`. An Action whose services carry only points of another type is not measured by the bridge.
 
 ## What is measured
 
@@ -76,7 +84,8 @@ final class PaymentAction implements ActionInterface
   objective of every `#[Slo]` of the Action.
 - Availability: `error` is bad; `expected_failure` is good unless `expectedFailureIsGood: false`.
 - Latency: eligible iff the outcome is not `error` (also with `expectedFailureIsGood: false`).
-- Actions without `#[Slo]` get no SLO middleware and no timer.
+- Actions without `#[Slo]` get no SLO middleware and no timer; without any such Action the middleware is not even
+  registered.
 - `SloMiddleware` runs at priority 350: inside `MetricsMiddleware` of metrics-bridge-logic (400), outside logging. See
   [decoration priorities](https://github.com/msstc4symfony/bundle-standard/blob/main/doc/decoration-priorities.md).
 
@@ -91,8 +100,8 @@ objective.
 ## Fail-open
 
 Nothing thrown while recording reaches the Action: the Action's output is returned and its exception is rethrown as
-the same instance. A recording failure is logged as a warning on the Monolog channel `slo_bundle`; a failing logger
-is swallowed too. An unreachable metric storage does not change the Action result.
+the same instance. A recording failure is logged as a warning on the Monolog channel `slo_bundle` (context `action`,
+`point`, `exception`), once per Action and exception class until `kernel.reset`; a failing logger is swallowed too. An unreachable metric storage does not change the Action result.
 
 ## Public API
 

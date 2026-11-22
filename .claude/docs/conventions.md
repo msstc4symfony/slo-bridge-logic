@@ -7,7 +7,8 @@
   `KernelBridgeTest` на `Kernel/TestKernel` (Framework, Monolog, Metrics, Slo, Logic, бридж и metrics-bridge-logic,
   если установлен; `inmemory://`, `MetricRecorderInterface` → публичный `RecordingMetricRecorder`). Фикстуры Actions
   `tests/Fixtures/*Action.php` грузятся в ядро через `load()` с autoconfigure — как в приложениях; новая Action-фикстура
-  автоматически попадает в ядро (и в `testResourceLoadedActionsAreListedForTheMiddleware`, если несёт `#[Slo]`).
+  автоматически попадает в ядро (и в `testResourceLoadedActionsAreMappedForTheMiddleware`, если несёт `#[Slo]`); `CheckoutAction` ядро
+  перерегистрирует с тегом точки приложения `logic_action:checkout`. Дефолтное ядро поднимается лениво (`kernel()`).
 - Пропускаются только тесты, которым нужна опциональная библиотека (metrics-bridge-logic, validator).
 - Файлы инструментов байт-в-байт из `bundle-standard/templates`; менять их можно только в стандарте. Исключения:
   `phpstan.dist.neon` — свой `level:` (здесь 10, в шаблоне 9); `deptrac.yaml` — значение `BundleRoot` и

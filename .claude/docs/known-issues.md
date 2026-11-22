@@ -21,10 +21,11 @@
   Rector (`withPhpVersion(PHP_82)`) и CS-Fixer (`new_expression_parentheses`) обратно не поднимают.
   `#[Override]` (8.3) допустим: на 8.2 атрибут не инстанцируется. Функции 8.4 (`array_any/all/find`) —
   только с `symfony/polyfill-php84` в `require`.
-- **`service('logger')->ignoreOnInvalid()` для `LoggerInterface $logger = new NullLogger()` не годится.** Без сервиса
-  `logger` аргумент с ignore-on-invalid разрешается в `null` (default-значение параметра не используется), и
-  типизированный ненулевой параметр отвергает его с `TypeError`. `$logger` оставлять на autowire (без сервиса применяется default `NullLogger`) и вешать тег
-  `monolog.logger`; закреплено `ExtensionWiringTest::testTheMiddlewareWorksWithoutALoggerService`.
+- **`service('logger')->ignoreOnInvalid()` для `LoggerInterface $logger = new NullLogger()` не годится.** Без
+  сервиса `logger` аргумент с ignore-on-invalid разрешается в `null` (default-значение параметра не используется), и
+  типизированный ненулевой параметр отвергает его с `TypeError`. `$logger` оставлять на autowire (без сервиса
+  применяется default `NullLogger`) и вешать тег `monolog.logger`; закреплено
+  `ExtensionWiringTest::testTheMiddlewareWorksWithoutALoggerService`.
 - **Синтетические сервисы в тестовом `ContainerBuilder`** задавать через `set()` после `compile()`: заданные до
   компиляции не находятся при создании сервиса из определения.
 - **Unit-тест, исполняющий `src/Resources/config/services.php`, risky под coverage** (`beStrictAboutCoverageMetadata`,
@@ -37,9 +38,13 @@
   Это не путь SLO-кода; бросающий recorder нарушает реальный контракт.
 - **Варианты `TestKernel`** (`metricsBridgeAfterSlo`, `unreachableStorage`) различаются и каталогом кэша, и
   `getContainerClass()`: с одним именем класса второе ядро того же процесса получило бы первый контейнер.
-- **Эквивалентные мутанты (6), MSI 90 % на 2026-11-22 UTC, пороги CI 88:** `true`→`false` в
-  `$pointClasses[$class] = true` (×2, проверка через `isset`); `getReflectionClass($class, false)` → `true`, `?->` →
-  `->` и перестановка `!== []` (класс уже автозагружен `is_subclass_of`, `getAttributes()` всегда массив, результат
-  читается как truthy); `parent::build()` в бандле (`AbstractBundle::build()` пуст).
-- **Верхняя граница длительности в `SloMiddlewareTest`** — 60 с, не 1 с: 1 с флейкала, а без границы выживает мутант
-  `hrtime(true) + $start` (даёт ~2× uptime в секундах).
+- **Эквивалентные мутанты (4), MSI 95 % на 2026-11-22 UTC, пороги CI 92:** в строке `$declaresSlo = …` у
+  `TagActionPointsPass::actions()` — `getReflectionClass($class, false)` → `true`, `?->` → `->` и перестановка
+  `!== []` (класс уже автозагружен `is_subclass_of`, `getAttributes()` всегда массив, результат читается как
+  truthy); `parent::build()` в бандле (`AbstractBundle::build()` пуст). `infection.json5` закреплён стандартом
+  байт-в-байт, поэтому исключить их там нельзя. Чтобы не плодить новые эквивалентные мутанты, в map-проверках через
+  `isset` хранить значащее значение (класс), а не `true`: мутант `true`→`false` при `isset` не ловится.
+- **Длительность в `SloMiddlewareTest`** проверяется точно через подставленные часы (`$clock`, нс): верхняя граница
+  1 с флейкала, а без часов выживает мутант `hrtime(true) + $start`.
+- **Warning при сбое записи — раз на пару (Action, класс исключения)** до `kernel.reset`; при нескольких id точки
+  у одной Action в лог попадает только первый сбойный `point`.
