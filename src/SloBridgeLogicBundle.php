@@ -20,7 +20,11 @@ final class SloBridgeLogicBundle extends AbstractBundle
     {
         parent::build($container);
 
-        $container->addCompilerPass(new TagActionPointsPass(), PassConfig::TYPE_BEFORE_OPTIMIZATION, TagActionPointsPass::PRIORITY);
+        $container->addCompilerPass(
+            new TagActionPointsPass(),
+            PassConfig::TYPE_BEFORE_OPTIMIZATION,
+            TagActionPointsPass::PRIORITY,
+        );
     }
 
     /**

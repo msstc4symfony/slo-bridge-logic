@@ -117,6 +117,7 @@ final class SloMiddlewareTest extends TestCase
         $this->handle($middleware, static fn (InputInterface $input): OutputInterface => new EchoOutput('ok'));
 
         self::assertCount(1, $recorder->inputs);
+        self::assertSame('logic_action:' . PaymentAction::class, $recorder->inputs[0]->point->toString());
         self::assertSame('logic_action:checkout', $logger->records[0]['context']['point'] ?? null);
     }
 
@@ -248,7 +249,46 @@ final class SloMiddlewareTest extends TestCase
         $this->handle($middleware, $ok);
         $this->handle($middleware, $ok);
 
-        self::assertSame(['down', 'broken'], array_map(static fn (array $record): string => $record['context']['exception'] instanceof Throwable ? $record['context']['exception']->getMessage() : '', $logger->records));
+        self::assertSame(['down', 'broken'], $this->loggedExceptionMessages($logger));
+    }
+
+    public function testAClockFailingAtTheStartRecordsNothingAndKeepsTheOutput(): void
+    {
+        $logger = new RecordingLogger();
+        $failure = new RuntimeException('no clock');
+        $clock = static fn (): int => throw $failure;
+        $middleware = new SloMiddleware($this->recorder, $logger, self::POINTS, $clock);
+        $output = new EchoOutput('ok');
+
+        self::assertSame($output, $this->handle($middleware, static fn (InputInterface $input): OutputInterface => $output));
+        self::assertSame([], $this->recorder->inputs);
+        self::assertCount(1, $logger->records);
+        self::assertSame($failure, $logger->records[0]['context']['exception'] ?? null);
+        self::assertSame('logic_action:' . PaymentAction::class, $logger->records[0]['context']['point'] ?? null);
+    }
+
+    public function testAClockFailingAtTheEndRecordsNothingAndKeepsTheException(): void
+    {
+        $logger = new RecordingLogger();
+        $calls = 0;
+        $clock = static function () use (&$calls): int {
+            if (++$calls > 1) {
+                throw new RuntimeException('clock lost');
+            }
+
+            return 1;
+        };
+        $points = [PaymentAction::class => ['checkout', PaymentAction::class]];
+        $middleware = new SloMiddleware($this->recorder, $logger, $points, $clock);
+
+        $this->assertRethrows(new RuntimeException('boom'), $middleware);
+
+        self::assertSame([], $this->recorder->inputs);
+        self::assertSame(['clock lost'], $this->loggedExceptionMessages($logger));
+        self::assertSame(
+            'logic_action:checkout, logic_action:' . PaymentAction::class,
+            $logger->records[0]['context']['point'] ?? null,
+        );
     }
 
     public function testPriorityIs350(): void
@@ -284,6 +324,21 @@ final class SloMiddlewareTest extends TestCase
         }
 
         self::assertSame($failure, $caught, 'The same exception instance must be rethrown.');
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function loggedExceptionMessages(RecordingLogger $logger): array
+    {
+        $messages = [];
+        foreach ($logger->records as $record) {
+            $exception = $record['context']['exception'] ?? null;
+            self::assertInstanceOf(Throwable::class, $exception);
+            $messages[] = $exception->getMessage();
+        }
+
+        return $messages;
     }
 
     private function singleInput(): Input

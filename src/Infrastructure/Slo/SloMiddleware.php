@@ -37,11 +37,17 @@ final class SloMiddleware implements ActionMiddlewareInterface, ResetInterface
     /** @var Closure(): (int|float) monotonic nanoseconds */
     private readonly Closure $clock;
 
-    /** @var array<string, array<class-string<Throwable>, class-string<Throwable>>> Action class => exception classes warned about since the last reset */
+    /**
+     * Action class => exception classes warned about since the last reset.
+     *
+     * @var array<string, array<class-string<Throwable>, class-string<Throwable>>>
+     */
     private array $warned = [];
 
     /**
-     * @param array<class-string<ActionInterface<OutputInterface>>, non-empty-list<non-empty-string>> $sloPoints Actions declaring #[Slo] => their logic_action point ids
+     * $sloPoints maps the Actions declaring #[Slo] to their logic_action point ids.
+     *
+     * @param array<class-string<ActionInterface<OutputInterface>>, non-empty-list<non-empty-string>> $sloPoints
      * @param (Closure(): (int|float))|null $clock monotonic nanoseconds, hrtime(true) by default
      */
     public function __construct(
@@ -50,6 +56,8 @@ final class SloMiddleware implements ActionMiddlewareInterface, ResetInterface
         private readonly array $sloPoints = [],
         ?Closure $clock = null,
     ) {
+        // hrtime() returns false where no monotonic clock exists: the return type turns that into a TypeError,
+        // which handle() catches like any clock failure.
         $this->clock = $clock ?? static fn (): int|float => hrtime(true);
     }
 
@@ -62,7 +70,7 @@ final class SloMiddleware implements ActionMiddlewareInterface, ResetInterface
     #[Override]
     public function handle(InputInterface $input, ActionContext $context, Closure $next): OutputInterface
     {
-        $start = ($this->clock)();
+        $start = $this->start($context);
         $failure = null;
 
         try {
@@ -72,7 +80,9 @@ final class SloMiddleware implements ActionMiddlewareInterface, ResetInterface
 
             throw $exception;
         } finally {
-            $this->record($context, $failure, $start);
+            if ($start !== null) {
+                $this->record($context, $failure, $start);
+            }
         }
     }
 
@@ -82,20 +92,59 @@ final class SloMiddleware implements ActionMiddlewareInterface, ResetInterface
         $this->warned = [];
     }
 
+    private function start(ActionContext $context): int|float|null
+    {
+        try {
+            return ($this->clock)();
+        } catch (Throwable $exception) {
+            $this->warn($context, $this->allPoints($context), $exception);
+
+            return null;
+        }
+    }
+
     private function record(ActionContext $context, ?Throwable $failure, int|float $start): void
     {
-        $seconds = (($this->clock)() - $start) / 1e9;
+        try {
+            $seconds = (($this->clock)() - $start) / 1e9;
+            $outcome = $this->outcome(ActionOutcome::of($failure));
+        } catch (Throwable $exception) {
+            $this->warn($context, $this->allPoints($context), $exception);
 
-        foreach ($this->sloPoints[$context->actionClass] ?? [] as $id) {
+            return;
+        }
+
+        foreach ($this->ids($context) as $id) {
             try {
                 $this->recorder->record(new Input(
                     PointId::of(PointType::LogicAction, $id),
-                    Observation::outcome(PointType::LogicAction, $this->outcome(ActionOutcome::of($failure)), $seconds),
+                    Observation::outcome(PointType::LogicAction, $outcome, $seconds),
                 ));
             } catch (Throwable $exception) {
-                $this->warn($context, PointType::LogicAction->value . ':' . $id, $exception);
+                $this->warn($context, $this->point($id), $exception);
             }
         }
+    }
+
+    /**
+     * @return list<non-empty-string>
+     */
+    private function ids(ActionContext $context): array
+    {
+        return $this->sloPoints[$context->actionClass] ?? [];
+    }
+
+    /**
+     * A failure before the per-point loop concerns every point of the Action.
+     */
+    private function allPoints(ActionContext $context): string
+    {
+        return implode(', ', array_map($this->point(...), $this->ids($context)));
+    }
+
+    private function point(string $id): string
+    {
+        return PointType::LogicAction->value . ':' . $id;
     }
 
     private function warn(ActionContext $context, string $point, Throwable $exception): void
@@ -109,7 +158,10 @@ final class SloMiddleware implements ActionMiddlewareInterface, ResetInterface
         $this->warned[$context->actionClass][$exceptionClass] = $exceptionClass;
 
         try {
-            $this->logger->warning('SLO event of a logic action was not recorded.', ['action' => $context->actionClass, 'point' => $point, 'exception' => $exception]);
+            $this->logger->warning(
+                'SLO event of a logic action was not recorded.',
+                ['action' => $context->actionClass, 'point' => $point, 'exception' => $exception],
+            );
         } catch (Throwable) {
             // A broken logger must neither fail the Action nor replace its exception.
         }

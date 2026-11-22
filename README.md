@@ -79,9 +79,9 @@ final class PaymentAction implements ActionInterface
 
 ## What is measured
 
-- One event per Action call, with the outcome logic-bundle assigns: `success`, `expected_failure`
-  (`ExpectedFailureInterface`, Symfony `ValidationFailedException`) or `error`. slo-bundle fans it out to every
-  objective of every `#[Slo]` of the Action.
+- One event per Action call and `logic_action` point id, with the outcome logic-bundle assigns: `success`,
+  `expected_failure` (`ExpectedFailureInterface`, Symfony `ValidationFailedException`) or `error`. slo-bundle fans it
+  out to every objective of every `#[Slo]` of the point.
 - Availability: `error` is bad; `expected_failure` is good unless `expectedFailureIsGood: false`.
 - Latency: eligible iff the outcome is not `error` (also with `expectedFailureIsGood: false`).
 - Actions without `#[Slo]` get no SLO middleware and no timer; without any such Action the middleware is not even
@@ -99,9 +99,11 @@ objective.
 
 ## Fail-open
 
-Nothing thrown while recording reaches the Action: the Action's output is returned and its exception is rethrown as
-the same instance. A recording failure is logged as a warning on the Monolog channel `slo_bundle` (context `action`,
-`point`, `exception`), once per Action and exception class until `kernel.reset`; a failing logger is swallowed too. An unreachable metric storage does not change the Action result.
+Nothing thrown while measuring or recording (clock, classification, recorder, logger) reaches the Action: the
+Action's output is returned and its exception is rethrown as the same instance. A failure is logged as a warning on
+the Monolog channel `slo_bundle` (context `action`, `point`, `exception`), once per Action and exception class until
+`kernel.reset`; a failing logger is swallowed too. A clock failure skips the event of that call. An unreachable metric
+storage does not change the Action result.
 
 ## Public API
 
