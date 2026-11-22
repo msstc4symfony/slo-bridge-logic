@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.0.0] - 2026-11-22
+
+- Changed: requires slo-bundle ^1.0 (stable).
+
 ## [1.0.0-rc.1] - 2026-11-22
 
 - Added: every logic-bundle Action service is tagged as a slo-bundle `logic_action` point (id and `metric_label` =

@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "0b738e8e753d7b0bd39d882706a68ee5",
+    "content-hash": "628fc6b4f27c8d4fa6e895eaebbc8490",
     "packages": [
         {
             "name": "monolog/monolog",
@@ -116,7 +116,7 @@
             "version": "v2.1.0",
             "source": {
                 "type": "git",
-                "url": "git@github.com:msstc4symfony/logic-bundle.git",
+                "url": "https://github.com/msstc4symfony/logic-bundle.git",
                 "reference": "86c083a3905bdeebc4fd472640869ffb61645e2b"
             },
             "dist": {
@@ -189,7 +189,7 @@
             "version": "v2.3.0",
             "source": {
                 "type": "git",
-                "url": "git@github.com:msstc4symfony/metrics-bundle.git",
+                "url": "https://github.com/msstc4symfony/metrics-bundle.git",
                 "reference": "11ac8e9bc72c5578f62270d5a45b5b15127e4a62"
             },
             "dist": {
@@ -277,16 +277,16 @@
         },
         {
             "name": "msstc4symfony/slo-bundle",
-            "version": "v1.0.0-rc.2",
+            "version": "v1.0.0",
             "source": {
                 "type": "git",
-                "url": "git@github.com:msstc4symfony/slo-bundle.git",
-                "reference": "1b9b10b783358b20023d3c8299b740abbdac5f8c"
+                "url": "https://github.com/msstc4symfony/slo-bundle.git",
+                "reference": "7b7b9b6c17f724b2cf475ed27969c2added207d6"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/msstc4symfony/slo-bundle/zipball/1b9b10b783358b20023d3c8299b740abbdac5f8c",
-                "reference": "1b9b10b783358b20023d3c8299b740abbdac5f8c",
+                "url": "https://api.github.com/repos/msstc4symfony/slo-bundle/zipball/7b7b9b6c17f724b2cf475ed27969c2added207d6",
+                "reference": "7b7b9b6c17f724b2cf475ed27969c2added207d6",
                 "shasum": ""
             },
             "require": {
@@ -354,14 +354,18 @@
                 "php",
                 "symfony"
             ],
-            "time": "2026-11-22T09:24:48+00:00"
+            "support": {
+                "source": "https://github.com/msstc4symfony/slo-bundle/tree/v1.0.0",
+                "issues": "https://github.com/msstc4symfony/slo-bundle/issues"
+            },
+            "time": "2026-11-22T12:32:34+00:00"
         },
         {
             "name": "msstc4symfony/sql-labeller",
             "version": "v1.0.0",
             "source": {
                 "type": "git",
-                "url": "git@github.com:msstc4symfony/sql-labeller.git",
+                "url": "https://github.com/msstc4symfony/sql-labeller.git",
                 "reference": "1bd8a3214d983f888673ef6c82752db35d645a46"
             },
             "dist": {
@@ -5242,7 +5246,7 @@
             "version": "v2.0.1",
             "source": {
                 "type": "git",
-                "url": "git@github.com:msstc4symfony/metrics-bridge-logic.git",
+                "url": "https://github.com/msstc4symfony/metrics-bridge-logic.git",
                 "reference": "156e773077177a83fc460fc482c048fb0c4da438"
             },
             "dist": {
@@ -12732,7 +12736,6 @@
     "aliases": [],
     "minimum-stability": "stable",
     "stability-flags": {
-        "msstc4symfony/slo-bundle": 5,
         "roave/security-advisories": 20
     },
     "prefer-stable": true,

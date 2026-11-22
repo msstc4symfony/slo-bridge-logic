@@ -10,13 +10,14 @@ Library code only.
 
 ## Common commands
 
-slo-bundle 1.0.0-rc.2 is unreleased: develop against the git-ignored local profile
-`COMPOSER=composer-local.json composer install` (= `composer-ci.json` plus a path repo `../monitor-bundle`).
+slo-bundle 1.0 is released: `COMPOSER=composer-ci.json composer install` resolves it from the vcs repo. For
+unreleased slo-bundle work use the git-ignored local profile `COMPOSER=composer-local.json composer install`
+(= `composer-ci.json` plus a path repo `../monitor-bundle`).
 `--ignore-platform-req=php` is needed only on the author's machine (local PHP older than the
 `roave/security-advisories` floor); it is not a standing instruction. `composer-ci.lock` is regenerated only at release.
 
 - `make check` — `php -l`, PHPStan level 10, PHP-CS-Fixer, `composer validate --strict`,
-  `composer audit`, Rector dry-run, deptrac. Run as `COMPOSER=composer-local.json make check`.
+  `composer audit`, Rector dry-run, deptrac. Run as `COMPOSER=composer-ci.json make check`.
 - `make test` — unit + integration suites (kernel tests in `tests/Integration/KernelBridgeTest.php`);
   `make infection` (unit suite; thresholds in `.github/workflows/checks.yml`), `make fix`, `make regenerate-baseline`.
 - `php ../bundle-standard/bin/verify-standard.php .` — standard compliance (the same check CI runs).

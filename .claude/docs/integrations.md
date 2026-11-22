@@ -1,6 +1,6 @@
 # Интеграции
 
-- **slo-bundle** (`^1.0.0-rc.2`, локально path `../monitor-bundle`):
+- **slo-bundle** (`^1.0`, локально path `../monitor-bundle`):
   - тег `msstc4symfony_slo.point` (`PointTag::TAG`) `{type: logic_action, id: <FQCN>, metric_label?: <FQCN>}` ставит
     `TagActionPointsPass` до discovery slo-bundle (priority -10); slo-bundle сам читает `#[Slo]`/`#[IgnoreMonitoring]`
     с класса тегированного сервиса; события пишутся на каждый `logic_action` id класса (свой тег приложения тоже);

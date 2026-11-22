@@ -9,7 +9,7 @@ Declares and measures msstc4symfony/slo-bundle SLOs on msstc4symfony/logic-bundl
 
 | Bridge | PHP  | Symfony  | slo-bundle     | logic-bundle | metrics-bundle | metrics-bridge-logic (optional) |
 |--------|------|----------|----------------|--------------|----------------|---------------------------------|
-| 1.x    | 8.2+ | 7.4, 8.x | ^1.0.0-rc.2    | ^2.1         | ^2.3           | ^2.0                            |
+| 1.x    | 8.2+ | 7.4, 8.x | ^1.0           | ^2.1         | ^2.3           | ^2.0                            |
 
 Symfony 8.x needs PHP 8.4; on PHP 8.2 and 8.3 Composer installs Symfony 7.4.
 
@@ -24,12 +24,8 @@ composer config repositories.msstc4symfony-logic vcs https://github.com/msstc4sy
 composer config repositories.msstc4symfony-metrics vcs https://github.com/msstc4symfony/metrics-bundle
 composer config repositories.msstc4symfony-sql-labeller vcs https://github.com/msstc4symfony/sql-labeller
 composer config repositories.msstc4symfony-slo-bridge-logic vcs https://github.com/msstc4symfony/slo-bridge-logic
-composer require msstc4symfony/slo-bridge-logic:^1.0.0-rc.1 msstc4symfony/slo-bundle:^1.0.0-rc.2
+composer require msstc4symfony/slo-bridge-logic
 ```
-
-Both are release candidates: with `minimum-stability: stable` Composer accepts an RC only for a package the root
-requires with an RC constraint, so slo-bundle has to be named too (or set `minimum-stability: rc` with
-`prefer-stable: true`).
 
 Register the bridge in `config/bundles.php` alongside the bundles it connects. The order does not matter, also not
 relative to metrics-bridge-logic:
