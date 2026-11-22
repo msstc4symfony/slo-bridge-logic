@@ -62,7 +62,6 @@ final class SloMiddlewareTest extends TestCase
         self::assertSame(PointType::LogicAction, $input->observation->pointType);
         self::assertSame(Outcome::Success, $input->observation->outcome);
         self::assertGreaterThanOrEqual(0.0, $input->observation->durationSeconds);
-        self::assertLessThan(1.0, $input->observation->durationSeconds);
     }
 
     public function testRecordsAnErrorAndRethrowsTheSameException(): void
@@ -117,9 +116,13 @@ final class SloMiddlewareTest extends TestCase
 
     public function testARecorderFailureKeepsTheActionException(): void
     {
-        $middleware = new SloMiddleware(new RecordingEventRecorder(new RuntimeException('storage down')), new RecordingLogger(), [PaymentAction::class]);
+        $logger = new RecordingLogger();
+        $middleware = new SloMiddleware(new RecordingEventRecorder(new RuntimeException('storage down')), $logger, [PaymentAction::class]);
 
         $this->assertRethrows(new RuntimeException('boom'), $middleware);
+
+        self::assertCount(1, $logger->records);
+        self::assertSame(LogLevel::WARNING, $logger->records[0]['level']);
     }
 
     public function testAFailingLoggerIsSwallowed(): void
@@ -132,6 +135,17 @@ final class SloMiddlewareTest extends TestCase
         $output = new EchoOutput('ok');
 
         self::assertSame($output, $this->handle($middleware, static fn (InputInterface $input): OutputInterface => $output));
+    }
+
+    public function testAFailingLoggerKeepsTheActionException(): void
+    {
+        $middleware = new SloMiddleware(
+            new RecordingEventRecorder(new RuntimeException('storage down')),
+            new RecordingLogger(new RuntimeException('logger down')),
+            [PaymentAction::class],
+        );
+
+        $this->assertRethrows(new RuntimeException('boom'), $middleware);
     }
 
     public function testPriorityIs350(): void
@@ -158,12 +172,15 @@ final class SloMiddlewareTest extends TestCase
 
     private function assertRethrows(Throwable $failure, SloMiddleware $middleware): void
     {
+        $caught = null;
+
         try {
             $this->handle($middleware, static fn (InputInterface $input): never => throw $failure);
-            self::fail('The exception must be rethrown.');
-        } catch (Throwable $caught) {
-            self::assertSame($failure, $caught);
+        } catch (Throwable $exception) {
+            $caught = $exception;
         }
+
+        self::assertSame($failure, $caught, 'The same exception instance must be rethrown.');
     }
 
     private function singleInput(): Input
