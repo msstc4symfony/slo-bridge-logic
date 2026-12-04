@@ -15,15 +15,7 @@ Symfony 8.x needs PHP 8.4; on PHP 8.2 and 8.3 Composer installs Symfony 7.4.
 
 ## Installation
 
-The packages are not on Packagist yet, so register their GitHub repositories first (metrics-bundle 2.3 requires
-sql-labeller):
-
 ```sh
-composer config repositories.msstc4symfony-slo vcs https://github.com/msstc4symfony/slo-bundle
-composer config repositories.msstc4symfony-logic vcs https://github.com/msstc4symfony/logic-bundle
-composer config repositories.msstc4symfony-metrics vcs https://github.com/msstc4symfony/metrics-bundle
-composer config repositories.msstc4symfony-sql-labeller vcs https://github.com/msstc4symfony/sql-labeller
-composer config repositories.msstc4symfony-slo-bridge-logic vcs https://github.com/msstc4symfony/slo-bridge-logic
 composer require msstc4symfony/slo-bridge-logic
 ```
 

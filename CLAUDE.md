@@ -10,7 +10,7 @@ Library code only.
 
 ## Common commands
 
-slo-bundle 1.0 is released: `COMPOSER=composer-ci.json composer install` resolves it from the vcs repo. For
+slo-bundle 1.0 is released: `COMPOSER=composer-ci.json composer install` resolves it from Packagist. For
 unreleased slo-bundle work use the git-ignored local profile `COMPOSER=composer-local.json composer install`
 (= `composer-ci.json` plus a path repo `../monitor-bundle`).
 `--ignore-platform-req=php` is needed only on the author's machine (local PHP older than the
